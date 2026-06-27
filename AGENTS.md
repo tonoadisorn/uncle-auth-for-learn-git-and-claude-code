@@ -42,3 +42,37 @@
   - What: what changed
   - Why: why it changed
   - Test plan: how it was tested
+
+## Review Rules
+
+  For every code review, check:
+
+  1. Security
+  2. Performance
+  3. Maintainability
+  4. Upgrade safety
+  5. Test coverage
+
+  Security review must include:
+
+  - OWASP Top 10 risks relevant to Flask web apps.
+  - Authentication correctness.
+  - Authorization and session handling.
+  - Input validation.
+  - Secret management.
+  - Password handling and hashing.
+  - Avoiding sensitive information leaks in error messages.
+  - Ensuring account state changes are persisted safely.
+
+  When reviewing authentication code:
+
+  - Failed login behavior must not reveal whether a username exists.
+  - Passwords must never be stored, logged, returned, or asserted in plaintext.
+  - Login, logout, password change, and account lockout flows must be covered by tests.
+  - Routes must delegate account logic to `accounts.py`; routes must not call `storage.py` or `security.py` directly.
+
+  When reviewing dependencies or framework usage:
+
+  - Prefer stable, documented Flask/Werkzeug APIs.
+  - Flag deprecated APIs or patterns that may break during upgrades.
+  - Avoid adding new dependencies unless clearly justified.
