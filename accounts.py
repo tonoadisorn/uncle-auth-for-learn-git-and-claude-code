@@ -8,10 +8,14 @@ accounts.py
 ไม่ยุ่งกับ storage หรือ security ตรง ๆ
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import security
 import storage
+
+
+MAX_FAILED_ATTEMPTS = 5
+LOCKOUT_MINUTES = 15
 
 
 class AccountError(Exception):
@@ -34,8 +38,20 @@ def register_user(username: str, password: str) -> None:
     users[username] = {
         "password_hash": security.hash_password(password),
         "created_at": datetime.now().isoformat(timespec="seconds"),
+        "failed_attempts": 0,
+        "locked_until": "",
     }
     storage.save_users(users)
+
+
+def _locked_until_datetime(user: dict):
+    locked_until = user.get("locked_until")
+    if not locked_until:
+        return None
+    try:
+        return datetime.fromisoformat(locked_until)
+    except ValueError:
+        return None
 
 
 def authenticate(username: str, password: str) -> bool:
@@ -45,7 +61,24 @@ def authenticate(username: str, password: str) -> bool:
     user = users.get(username)
     if not user:
         return False
-    return security.verify_password(password, user["password_hash"])
+
+    now = datetime.now()
+    locked_until = _locked_until_datetime(user)
+    if locked_until and locked_until > now:
+        raise AccountError("account locked")
+
+    if security.verify_password(password, user["password_hash"]):
+        user["failed_attempts"] = 0
+        user["locked_until"] = ""
+        storage.save_users(users)
+        return True
+
+    failed_attempts = user.get("failed_attempts", 0) + 1
+    user["failed_attempts"] = failed_attempts
+    if failed_attempts >= MAX_FAILED_ATTEMPTS:
+        user["locked_until"] = (now + timedelta(minutes=LOCKOUT_MINUTES)).isoformat(timespec="seconds")
+    storage.save_users(users)
+    return False
 
 
 def change_password(username: str, old_password: str, new_password: str) -> None:

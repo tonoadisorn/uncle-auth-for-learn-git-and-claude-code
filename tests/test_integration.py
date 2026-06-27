@@ -10,6 +10,7 @@ Integration test ของเว็บ uncle-auth — ทดสอบผ่า�
 import importlib
 import os
 import sys
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -48,6 +49,13 @@ def _login(client, username, password):
         "/login",
         data={"username": username, "password": password},
         follow_redirects=True,
+    )
+
+
+def _assert_account_locked_message(page_text):
+    assert any(
+        token in page_text.lower()
+        for token in ["locked", "\u0e25\u0e47\u0e2d\u0e01"]
     )
 
 
@@ -94,6 +102,42 @@ def test_login_with_wrong_password_fails(client):
 def test_login_nonexistent_user_fails(client):
     res = _login(client, "ghost", "whatever1")
     assert "ไม่ถูกต้อง" in res.get_data(as_text=True)
+
+
+def test_login_locks_account_after_five_failed_attempts(client):
+    _register(client, "somchai", "pass1234")
+    lock_window_start = datetime.now() + timedelta(minutes=14, seconds=50)
+
+    for _ in range(5):
+        res = _login(client, "somchai", "wrongpass")
+        assert res.status_code == 200
+
+    lock_window_end = datetime.now() + timedelta(minutes=15, seconds=10)
+    user = storage.load_users()["somchai"]
+    assert user["failed_attempts"] == 5
+    assert user["locked_until"]
+    locked_until = datetime.fromisoformat(user["locked_until"])
+    assert lock_window_start <= locked_until <= lock_window_end
+
+    res = _login(client, "somchai", "pass1234")
+    page_text = res.get_data(as_text=True)
+    _assert_account_locked_message(page_text)
+    assert "somchai" not in page_text
+
+
+def test_successful_login_after_four_failures_resets_failed_attempts(client):
+    _register(client, "somchai", "pass1234")
+
+    for _ in range(4):
+        res = _login(client, "somchai", "wrongpass")
+        assert res.status_code == 200
+
+    res = _login(client, "somchai", "pass1234")
+    assert "somchai" in res.get_data(as_text=True)
+
+    user = storage.load_users()["somchai"]
+    assert user["failed_attempts"] == 0
+    assert not user.get("locked_until")
 
 
 # ---------- protected page ----------
